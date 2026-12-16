@@ -1,0 +1,13 @@
+Options -Indexes
+<FilesMatch "^(?!stable\.json$|HA_WhatsApp_[0-9]+\.[0-9]+\.[0-9]+_Win_x64\.exe$)">
+    Require all denied
+</FilesMatch>
+<Files "stable.json">
+    AddType application/json .json
+    <IfModule mod_headers.c>
+        Header set Cache-Control "no-store"
+    </IfModule>
+</Files>
+<FilesMatch "^HA_WhatsApp_[0-9]+\.[0-9]+\.[0-9]+_Win_x64\.exe$">
+    AddType application/octet-stream .exe
+</FilesMatch>

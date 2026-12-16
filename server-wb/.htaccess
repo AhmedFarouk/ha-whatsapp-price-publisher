@@ -1,0 +1,12 @@
+Options -Indexes
+DirectoryIndex index.php
+<FilesMatch "^\.">
+ Require all denied
+</FilesMatch>
+<FilesMatch "\.(sql|md|log|ini|bak|old|lock)$">
+ Require all denied
+</FilesMatch>
+
+<Files "QA_RESULTS.txt">
+ Require all denied
+</Files>

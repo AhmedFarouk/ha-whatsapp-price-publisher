@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>HA.Desktop</AssemblyName>
+    <Version>3.3.5</Version>
+    <AssemblyTitle>HA WhatsApp Price Publisher</AssemblyTitle>
+    <Product>HA WhatsApp Price Publisher</Product>
+    <Company>HA Egypt</Company>
+    <Platforms>x64</Platforms>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
+    <EmbeddedResource Include="whatsapp-core.js" LogicalName="HA.WhatsApp.Engine" />
+    <AssemblyMetadata Include="AppId" Value="com.haegypt.whatsapp-price-publisher" />
+    <AssemblyMetadata Include="UpdateSignerSHA256" Value="$(UpdateSignerSHA256)" />
+    <AssemblyMetadata Include="ReleaseFeedUrl" Value="$(ReleaseFeedUrl)" />
+  </ItemGroup>
+</Project>

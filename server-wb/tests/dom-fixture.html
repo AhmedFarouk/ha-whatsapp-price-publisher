@@ -1,0 +1,16 @@
+<!doctype html><meta charset="utf-8"><title>Offline WhatsApp DOM fixture — not live WhatsApp</title>
+<style>body{font-family:sans-serif}#side,#main,aside{display:inline-block;vertical-align:top;padding:12px;border:1px solid #777} [contenteditable]{min-height:24px;min-width:180px;border:1px solid #334}</style>
+<div id="side"><input type="search" placeholder="Search or start a new chat"><div id="pane-side"><div role="row"><span title="Saved Contact">Saved Contact</span></div></div></div>
+<div id="main"><header><span title="Saved Contact">Saved Contact</span></header><section id="history"></section><footer><div contenteditable="true" role="textbox"></div><button id="sendButton"><span data-icon="send">Send</span></button></footer></div>
+<aside data-testid="contact-info-drawer"><h2>Contact info</h2><div class="profile"><div>Saved Contact</div><div id="number">+20 100 000 0000</div></div><div>Add notes about your customer.</div></aside><pre id="results">RUNNING</pre>
+<script>window.chrome={runtime:{id:'fixture',onMessage:{addListener(){}}}};</script><script src="../extension/whatsapp.js"></script><script>
+(async()=>{const results=[];const assert=(b,s)=>{if(!b)throw Error(s);results.push('PASS '+s)};const d={type:'chat',target:'201000000000',name:'Local label'};const history=document.getElementById('history');let clicks=0;document.getElementById('sendButton').onclick=()=>{clicks++;const e=document.createElement('div');e.className='message-out';e.setAttribute('data-id','true_fixture_'+clicks);const span=document.createElement('span');span.className='selectable-text copyable-text';span.innerText=composer().innerText;e.append(span);history.append(e);composer().innerText='';};try{
+assert(headerOK(d),'contact info verifies exact number with saved title');assert(!headerOK({...d,target:'201000000001'}),'wrong number blocked');
+const n=document.getElementById('number');n.innerText='';history.innerText='+20 100 000 0000';assert(!headerOK(d),'number in history is not proof');history.innerText='';n.innerText='+20 100 000 0000';
+const panel=document.querySelector('aside');panel.hidden=true;assert(!headerOK(d),'hidden drawer is not proof');panel.hidden=false;
+const r=await send({destination:d,message:'Gold 100\nSilver 20'},async()=>true);assert(r.status==='observed'&&clicks===1,'multiline message inserted and click observed: '+r.detail);
+const r2=await send({destination:d,message:'Gold 101\nSilver 21'},async()=>true);assert(r2.status==='observed'&&clicks===2,'second message without reload: '+r2.detail);
+const refused=await send({destination:d,message:'رفض الاختبار'},async()=>false);assert(refused.status==='failed'&&clicks===2&&!text(composer()),'server refusal does not click and cleans its own draft');
+composer().innerText='Existing draft';const r3=await send({destination:d,message:'Never send'},async()=>true);assert(r3.status==='failed'&&clicks===2&&composer().innerText==='Existing draft','existing draft preserved');
+ document.getElementById('results').textContent=results.join('\n')+'\nALL PASS';}catch(e){document.getElementById('results').textContent=results.join('\n')+'\nFAIL '+e.message;}})();
+</script>
