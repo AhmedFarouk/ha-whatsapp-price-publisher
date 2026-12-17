@@ -1,0 +1,32 @@
+name: Windows x64 build
+on:
+  push:
+    paths:
+      - 'desktop-source/**'
+      - '.github/workflows/windows-build.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Publish
+        shell: pwsh
+        run: |
+          dotnet publish desktop-source/HA.Desktop.csproj -c Release -p:PublishProfile=WindowsX64 -p:Version=3.3.7 -p:AssemblyVersion=3.3.7.0 -p:FileVersion=3.3.7.0 -o out
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $exe = Get-Item out/HA.Desktop.exe
+          if ($exe.VersionInfo.FileVersion -ne '3.3.7.0') { throw 'Version mismatch' }
+          New-Item -ItemType Directory -Path release
+          Copy-Item $exe.FullName release/HA_WhatsApp_3.3.7_Win_x64.exe
+          Get-FileHash release/*.exe -Algorithm SHA256 | Format-List | Out-File release/SHA256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HA-WhatsApp-Windows-3.3.7-unsigned
+          path: release/
+          if-no-files-found: error
