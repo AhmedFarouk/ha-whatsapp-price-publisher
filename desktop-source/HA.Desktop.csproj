@@ -6,7 +6,10 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>HA.Desktop</AssemblyName>
-    <Version>3.3.5</Version>
+    <Version>3.3.7</Version>
+    <FileVersion>3.3.7.0</FileVersion>
+    <AssemblyVersion>3.3.7.0</AssemblyVersion>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <AssemblyTitle>HA WhatsApp Price Publisher</AssemblyTitle>
     <Product>HA WhatsApp Price Publisher</Product>
     <Company>HA Egypt</Company>

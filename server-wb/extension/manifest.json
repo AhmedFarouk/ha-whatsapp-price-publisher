@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "HA WhatsApp Price Bridge",
-  "version": "3.3.5",
+  "version": "3.3.7",
   "description": "Send approved price updates using your linked WhatsApp Web tab.",
   "permissions": [
     "storage",

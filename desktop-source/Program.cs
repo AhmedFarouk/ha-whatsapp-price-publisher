@@ -84,7 +84,7 @@ sealed class MainForm : Form
     readonly bool sessionOnly;
     readonly HttpClient http = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(25) };
     readonly WebView2 browser = new() { Dock = DockStyle.Fill };
-    readonly TextBox url = new() { Width = 285, PlaceholderText = "رابط السيرفر HTTPS" }, token = new() { Width = 280, UseSystemPasswordChar = true, PlaceholderText = "مفتاح الربط" }, message = new() { Width = 300, PlaceholderText = "رسالة يدوية (فارغة = أحدث الأسعار)" };
+    readonly TextBox url = new() { Width = 285, Text = "https://elbiady.com/wb/", PlaceholderText = "رابط السيرفر HTTPS" }, token = new() { Width = 280, UseSystemPasswordChar = true, PlaceholderText = "مفتاح الربط" }, message = new() { Width = 300, PlaceholderText = "رسالة يدوية (فارغة = أحدث الأسعار)" };
     readonly Label status = new() { AutoSize = true, MaximumSize = new Size(950, 0), Text = "احفظ الربط أولًا" };
     readonly ComboBox destinations = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 300 };
     readonly System.Windows.Forms.Timer timer = new() { Interval = 30000 };
@@ -289,7 +289,7 @@ sealed class MainForm : Form
         LoadDestinations(state["destinations"] as JsonArray ?? []);
         if (!initialized)
         {
-            var env = await CoreWebView2Environment.CreateAsync(userDataFolder: Path.Combine(Folder!, "webview"));
+            var env = await CoreWebView2Environment.CreateAsync(userDataFolder: Path.Combine(Folder!, "webview"), options: new CoreWebView2EnvironmentOptions("--disable-background-timer-throttling --disable-renderer-backgrounding"));
             await browser.EnsureCoreWebView2Async(env);
             browser.CoreWebView2.NavigationStarting += (_, e) => { if (!Official(e.Uri)) e.Cancel = true; };
             browser.CoreWebView2.NewWindowRequested += (_, e) => e.Handled = true;
@@ -363,12 +363,11 @@ sealed class MainForm : Form
                 result=S(response,"status"); detail=S(response,"detail");
                 if (!new[]{"observed","failed","unknown"}.Contains(result)) { result="unknown"; detail="لم يتم تأكيد نتيجة واتساب"; }
             }
-            catch (Exception) { result="unknown"; detail="انقطع التنفيذ؛ تحقق يدويًا"; }
+            catch (Exception ex) { result="unknown"; detail="[WEBVIEW_"+ex.GetType().Name+"] لم يتم تأكيد النتيجة. يستمر استقبال التحديثات التالية"; }
         }
         var body=new JsonObject { ["id"]=S(job,"id"), ["lease"]=S(job,"lease"), ["status"]=result, ["detail"]=detail };
         WritePrivate(receiptPath!,new Receipt(Binding(settings!),body)); await Flush();
         SetStatus("مهمة #"+S(job,"id")+": "+detail);
-        if(result=="observed" && Visible)tray.ShowBalloonTip(3500,"HA Publisher","ظهرت رسالة صادرة جديدة",ToolTipIcon.Info);
     }
     async Task Tick()
     {

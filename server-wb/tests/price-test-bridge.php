@@ -26,6 +26,7 @@ final class FakeStatement extends PDOStatement {
    elseif(str_starts_with($q,'SELECT safety_stop'))$this->value=0;
    elseif(str_starts_with($q,'SELECT COUNT(*)'))$this->value=0;
    elseif(str_starts_with($q,'SELECT 1 FROM ha_delivery'))$this->value=str_contains($q,"kind='test'")&&$this->db->recent?1:false;
+   elseif(str_starts_with($q,'UPDATE ha_bridge SET enabled=1,safety_stop=0'))$this->value=0;
    elseif(str_starts_with($q,'SELECT status FROM ha_delivery'))$this->value=[];
    elseif(str_starts_with($q,'UPDATE ha_delivery SET status=\'unknown\''))$this->value=0;
    elseif(str_starts_with($q,'INSERT INTO ha_delivery')){$this->db->inserts[]=$p;$this->value=1;}
@@ -45,5 +46,5 @@ $r=$bridge->freshTest(['id'=>$d['id'],'destination'=>$d]);check($r['testMode']==
 rejects(fn()=>$bridge->manual(['id'=>$d['id'],'message'=>'']),'فشل جلب','manual price send still blocked on upstream failure');
 rejects(fn()=>$bridge->freshTest(['id'=>$d['id'],'destination'=>$d,'message'=>''],true),'فشل جلب','worker manual price send still blocked on upstream failure');
 $db->recent=true;rejects(fn()=>$bridge->manual(['id'=>$d['id'],'test'=>true]),'20','test rate limit still enforced');$db->recent=false;
-$db->blocked=true;rejects(fn()=>$bridge->freshTest(['id'=>$d['id'],'destination'=>$d]),'#41','unknown result safety blocks fallback');check(count($db->inserts)===2,'blocked tests create no additional jobs');
+$db->blocked=true;$bridge->freshTest(['id'=>$d['id'],'destination'=>$d]);check(count($db->inserts)===3,'unknown result does not block new explicit test');
 }

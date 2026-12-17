@@ -1,0 +1,31 @@
+const vm=require('vm'),fs=require('fs'),assert=require('assert/strict');
+let rows=[],sent=true;
+let ctx=vm.createContext({document:{querySelectorAll:()=>rows}});
+vm.runInContext(fs.readFileSync('shared/whatsapp-core.js','utf8'),ctx);
+const old={closest:()=>null},fresh={isConnected:true,getClientRects:()=>[1],closest:()=>null,querySelector:s=>s.includes('Sent')&&sent?{}:null,querySelectorAll:()=>[],getAttribute:()=>null,matches:()=>false,childNodes:[],innerText:'📢 ذهب 5825.00\n•سعر'};
+const snap={nodes:new Set([old]),ids:new Set(),anchor:old};
+rows=[old,fresh];
+const check=m=>ctx.channelEvidence(snap,m);
+assert(check('📢 ذهب 5825.00\n• سعر'));
+assert(!check('📢 ذهب 5826.00\n• سعر'));
+sent=false;assert(!check(fresh.innerText));sent=true;
+rows=[fresh];assert(!check(fresh.innerText));
+rows=[old,fresh];snap.nodes.add(fresh);assert(!check(fresh.innerText));
+console.log('PASS channel evidence x5');
+
+
+snap.nodes.delete(fresh);
+const msg=fresh.innerText;
+fresh.innerText=msg+' 8:16 PM';
+assert(check(msg));assert(!check(msg+' 9'));
+const mark={closest:()=>fresh};
+let preview=[msg];
+ctx.getPreview=()=>preview;ctx.getMarks=()=>[mark];
+vm.runInContext('channelPreview=getPreview;sentMarks=getMarks',ctx);
+snap.preview=['previous'];snap.marks=new Set();
+const evidence=()=>ctx.previewEvidence(snap,msg,'Channel');
+assert(evidence());
+snap.marks.add(mark);assert(!evidence());snap.marks.clear();
+snap.preview=[msg];assert(!evidence());snap.preview=['previous'];
+preview=['other'];assert(!evidence());
+console.log('PASS new sent mark, exact changed preview, stale mark and timestamp checks');

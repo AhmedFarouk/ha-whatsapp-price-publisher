@@ -4,9 +4,9 @@ namespace App\Models;
 use App\Services\Prices;
 final class Bridge {
  public const PROTOCOL_VERSION = 334;
-  public const WEB_RELEASE = '3.3.5';
-  public const DESKTOP_DOWNLOAD = 'HA_WhatsApp_'.self::WEB_RELEASE.'_Win_x64.exe';
-  public const EXTENSION_DOWNLOAD = 'HA_WA_Browser_Extension_v'.self::WEB_RELEASE.'.zip';
+ public const WEB_RELEASE = '3.3.7';
+ public const DESKTOP_DOWNLOAD = 'HA_WhatsApp_'.self::WEB_RELEASE.'_Win_x64.exe';
+ public const EXTENSION_DOWNLOAD = 'HA_WA_Browser_Extension_v'.self::WEB_RELEASE.'.zip';
  public function __construct(private Store $s){}
 
  public function state(): array {$r=$this->s->sql('SELECT enabled,last_seen,chats,scan_requested,safety_stop,token_expires,(token_hash IS NOT NULL AND token_expires>UNIX_TIMESTAMP()) AS paired FROM ha_bridge WHERE id=?',[$this->s->ownerId])->fetch();$scan=json_decode($r['chats']??'[]',true);$r['channelMode']=is_array($scan)&&isset($scan['names'])&&($scan['channelMode']??false)===true;$r['chats']=is_array($scan)?($scan['names']??$scan):[];$r['jobs']=$this->s->sql("SELECT id,kind,status,detail,created_at,destination FROM ha_delivery WHERE owner_id=? ORDER BY (status='unknown') DESC,id DESC LIMIT 30",[$this->s->ownerId])->fetchAll();foreach($r['jobs'] as &$j)$j['destination']=json_decode($j['destination'],true);unset($j);$row=$this->s->row();$r['monitoring']=(bool)$row['config']['enabled'];$r['snapshotCurrent']=self::snapshotCurrent($row,$row['config']);$r['pollError']=$row['error_text'];return $r;}
@@ -25,7 +25,38 @@ final class Bridge {
  public function workerControl(array $b): array {if(!isset($b['enabled'])||!is_bool($b['enabled']))throw new \InvalidArgumentException('حالة تشغيل غير صالحة');$this->enable($b['enabled']);return $this->workerStatus();}
  public function addDestination(array $b): array {return $this->s->lock(function()use($b){$c=$this->s->row()['config'];$name=trim((string)($b['name']??''));$type=(string)($b['type']??'');$target=trim((string)($b['target']??''));if(!in_array($type,['chat','group','channel'],true))throw new \InvalidArgumentException('نوع وجهة غير صالح');foreach($c['destinations'] as $d)if(($type==='chat'&&$d['type']==='chat'&&$d['target']===$target)||($type!=='chat'&&$d['type']===$type&&rtrim($d['target'],'/')===rtrim($target,'/')))throw new \InvalidArgumentException('الوجهة محفوظة بالفعل؛ اخترها من القائمة');$c['destinations'][]=['id'=>bin2hex(random_bytes(16)),'name'=>$name,'type'=>$type,'target'=>$target];$c=Prices::validate($c);$this->s->sql('UPDATE ha_settings SET config=? WHERE id=?',[Store::enc($c),$this->s->ownerId]);return $this->workerStatus();});}
 
- public function auto(array $c,array $f,bool $create=true): void {if(!Prices::publishable($c,$f))return;if(!(int)$this->s->sql('SELECT enabled FROM ha_bridge WHERE id=?',[$this->s->ownerId])->fetchColumn())return;$pending=[];foreach($this->s->sql("SELECT id,destination FROM ha_delivery WHERE owner_id=? AND kind='auto' AND status='pending' ORDER BY id",[$this->s->ownerId])->fetchAll() as $j){$d=json_decode($j['destination'],true);$pending[$d['id']]=$j['id'];}$m=Prices::render($c['template'],$f);if(trim($m)===''||strlen($m)>16000)return;foreach($c['destinations'] as $d){if(!$this->eligibleDestination($d))continue;if(isset($pending[$d['id']])){$this->s->sql('UPDATE ha_delivery SET destination=?,message=?,created_at=CURRENT_TIMESTAMP WHERE owner_id=? AND id=?',[Store::enc($d),$m,$this->s->ownerId,$pending[$d['id']]]);}else{$last=$this->s->sql("SELECT message FROM ha_delivery WHERE owner_id=? AND kind='auto' AND status IN ('leased','sending','observed','unknown','reviewed') AND JSON_UNQUOTE(JSON_EXTRACT(destination,'$.id'))=? ORDER BY id DESC LIMIT 1",[$this->s->ownerId,$d['id']])->fetchColumn();if(($create||$last!==false)&&$last!==$m)$this->add($d,$m,'auto');}}}
+ public function auto(array $c,array $f,bool $create=true): void {
+  if(!$c['enabled']||!Prices::publishable($c,$f))return;
+  $this->safetyCheck();
+  $owner=$this->s->ownerId;
+  if(!(int)$this->s->sql('SELECT enabled FROM ha_bridge WHERE id=?',[$owner])->fetchColumn())return;
+  $m=Prices::render($c['template'],$f);
+  if(trim($m)===''||strlen($m)>16000)return;
+  $pending=[];
+  foreach($this->s->sql("SELECT id,destination FROM ha_delivery WHERE owner_id=? AND kind='auto' AND status='pending' ORDER BY id",[$owner])->fetchAll() as $j){
+   $dest=json_decode($j['destination'],true);
+   if(isset($dest['id']))$pending[$dest['id']][]=$j['id'];
+  }
+  foreach($c['destinations'] as $d){
+   if(!$this->eligibleDestination($d))continue;
+   $jobs=$pending[$d['id']]??[];
+   $last=$this->s->sql("SELECT message,status,detail FROM ha_delivery WHERE owner_id=? AND kind='auto' AND status IN ('leased','sending','observed','unknown','reviewed','failed') AND JSON_UNQUOTE(JSON_EXTRACT(destination,'$.id'))=? ORDER BY id DESC LIMIT 1",[$owner,$d['id']])->fetch();
+   $failed=$last&&$last['status']==='failed';
+   $prior=$failed?$this->s->sql("SELECT message FROM ha_delivery WHERE owner_id=? AND kind='auto' AND status IN ('leased','sending','observed','unknown','reviewed') AND JSON_UNQUOTE(JSON_EXTRACT(destination,'$.id'))=? ORDER BY id DESC LIMIT 1",[$owner,$d['id']])->fetchColumn():($last['message']??false);
+   // A failed device lookup is safe to retry only before dispatch, on a fresh poll.
+   $retry=$failed&&$last['message']===$m&&str_starts_with((string)$last['detail'],'[FIND_DESTINATION]');
+   $sameFailure=$failed&&$last['message']===$m&&!$retry;
+   $send=$prior!==$m&&!$sameFailure&&($create||$prior!==false||$jobs||$retry||($failed&&$last['message']!==$m));
+   $keep=$send?array_pop($jobs):null;
+   foreach($jobs as $id){
+    $this->s->sql("UPDATE ha_delivery SET status='cancelled',detail='تجاوزت الأسعار هذه المهمة أو سبق إرسال النص' WHERE owner_id=? AND id=? AND kind='auto' AND status='pending'",[$owner,$id]);
+   }
+   if(!$send)continue;
+   if($keep!==null){
+    $this->s->sql("UPDATE ha_delivery SET destination=?,message=?,created_at=UTC_TIMESTAMP() WHERE owner_id=? AND id=? AND kind='auto' AND status='pending'",[Store::enc($d),$m,$owner,$keep]);
+   }else{$this->add($d,$m,'auto');}
+  }
+ }
  private function add(array $d,string $m,string $kind): void {if(trim($m)===''||strlen($m)>16000)return;$this->s->sql('INSERT INTO ha_delivery(owner_id,destination,message,kind) VALUES(?,?,?,?)',[$this->s->ownerId,Store::enc($d),$m,$kind]);}
  public function manual(array $b): array {$initial=$this->s->row()['config'];$selected=null;foreach($initial['destinations'] as $x)if($x['id']===($b['id']??''))$selected=$x;if(!$selected)throw new \InvalidArgumentException('[DESTINATION_NOT_APPROVED] اختر وجهة محفوظة ومعتمدة');$this->assertSafe($selected);$f=null;if(!empty($b['test'])||trim((string)($b['message']??''))===''){try{$f=Prices::fetch($initial['url']);}catch(\Throwable $e){if(empty($b['test']))throw new \RuntimeException('فشل جلب أحدث الأسعار؛ لم يتم إنشاء مهمة');}}return $this->s->lock(function()use($b,$initial,$f){$r=$this->s->row();if($r['config']!==$initial)throw new \RuntimeException('تغيرت الإعدادات؛ أعد المحاولة');$d=null;foreach($r['config']['destinations'] as $x)if($x['id']===($b['id']??''))$d=$x;if(!$d)throw new \InvalidArgumentException('[DESTINATION_NOT_APPROVED] اختر وجهة محفوظة ومعتمدة');$this->assertSafe($d);$kind=!empty($b['test'])?'test':'manual';$m=(string)($b['message']??'');if($kind==='test'&&$this->s->sql("SELECT 1 FROM ha_delivery WHERE owner_id=? AND kind='test' AND created_at >= UTC_TIMESTAMP()-INTERVAL 20 SECOND LIMIT 1",[$this->s->ownerId])->fetchColumn())throw new \RuntimeException('انتظر 20 ثانية بين اختبارات الإرسال');$test=null;if($kind==='test'){$test=Prices::testPayload($r['config'],$f);$m="[اختبار إرسال HA]\n".$test['message'];}elseif(trim($m)===''){$issue=Prices::publicationIssue($r['config'],$f??[]);if($issue!==null)throw new \RuntimeException($issue);$m=Prices::render($r['config']['template'],$f);}if(trim($m)===''||strlen($m)>16000)throw new \InvalidArgumentException('نص غير صالح');if((int)$this->s->sql("SELECT COUNT(*) FROM ha_delivery WHERE owner_id=? AND status IN ('pending','leased','sending')",[$this->s->ownerId])->fetchColumn()>=40)throw new \RuntimeException('طابور الإرسال ممتلئ');$this->add($d,$m,$kind);return ['testMode'=>$test['mode']??null,'notice'=>$test['notice']??null];});}
  /** Return only destination metadata, never price source secrets or message history. */
@@ -74,11 +105,9 @@ final class Bridge {
  private function validDestination(array $d): bool {
   try { $c=Prices::defaults();$c['destinations']=[$d];Prices::validate($c);return true; }catch(\InvalidArgumentException){return false;}
  }
- private function eligibleDestination(array $d): bool {
-  return $this->validDestination($d);
- }
+ private function eligibleDestination(array $d): bool { return $this->validDestination($d); }
  private function assertSafe(array $d): void {
-  if(!$this->validDestination($d))throw new \InvalidArgumentException('بيانات الوجهة غير صالحة؛ تحقق من الرقم الدولي أو رابط المجموعة أو القناة ثم احفظ الوجهة.');
+  if(!$this->validDestination($d))throw new \InvalidArgumentException('بيانات الوجهة غير صالحة');
  }
  /** Only the authenticated dashboard account may inspect its own unresolved message. */
  public function reviewDetails(int $id): array {
@@ -88,8 +117,6 @@ final class Bridge {
   return $job;
  }
  private function safetyCheck(): void {
-  // Unknown is terminal for this attempt, not a global publishing stop.
-  // Clear only the legacy automatic latch; preserve explicit operator stops.
   $this->s->sql('UPDATE ha_bridge SET enabled=1,safety_stop=0 WHERE id=? AND safety_stop=1',[$this->s->ownerId]);
  }
  public function review(int $id): void { $this->s->lock(function()use($id){

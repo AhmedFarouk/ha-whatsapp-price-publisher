@@ -134,6 +134,64 @@ function matchesOutgoingText(value,message){
  const actual=evidenceText(value);
  return !!actual&&(actual===evidenceText(message)||actual===evidenceText(renderedMessage(message)));
 }
+function channelRows(){
+ return [...document.querySelectorAll('#main [role="row"]')].filter(r=>!r.closest('footer,header,[data-testid*="quoted"]'));
+}
+function channelBody(n){
+ if(n.nodeType===3)return n.nodeValue;
+ if(n.nodeType!==1)return '';
+ if(n.tagName==='LI'&&n.getAttribute('aria-label')?.startsWith('•'))return ' '+n.getAttribute('aria-label')+' ';
+ if(n.tagName==='IMG')return n.getAttribute('alt')||n.getAttribute('aria-label')||'';
+ if(n.tagName==='BR')return ' ';
+ if(n.matches('button,time,[aria-hidden="true"]:not(img),[data-testid="msg-meta"],[data-icon], [aria-label="Sent"],[aria-label="You:"]'))return '';
+ const body=Array.from(n.childNodes,channelBody).join('');
+ if(n.tagName==='LI'&&!body.trim().startsWith('•'))return ' • '+body+' ';
+ return /^(DIV|P|LI|UL|OL)$/.test(n.tagName)?' '+body+' ':body;
+}
+function channelMatch(a,m){
+ const clean=s=>evidenceText(s).normalize('NFC').replace(/[\uFE0E\uFE0F]/gu,'').replace(/•\s*/gu,'•');
+ return [m,renderedMessage(m)].some(v=>clean(a)===clean(v));
+}
+const sentSelector='[aria-label="Sent"],[aria-label="تم الإرسال"],[aria-label="Delivered"],[data-icon="wds-ic-delivered"],[data-icon="msg-check"],[data-icon="msg-dblcheck"]';
+function channelPreview(name){
+ const matches=rows(true).filter(x=>x.name===name);
+ if(matches.length!==1)return [];
+ const root=matches[0].row, values=new Set();
+ for(const n of root.querySelectorAll('[aria-description],[aria-label],[title],[data-testid="cell-frame-secondary"],[dir="auto"],[aria-describedby]')){
+  if(!visible(n))continue;
+  for(const a of ['aria-description','aria-label','title'])values.add(n.getAttribute(a));
+  for(const id of (n.getAttribute('aria-describedby')||'').split(/\s+/)){
+   const desc=id&&root.ownerDocument.getElementById(id);
+   if(desc&&root.contains(desc))values.add(desc.textContent);
+  }
+  values.add(n.innerText);
+  values.add(channelBody(n));
+ }
+ return [...values].filter(x=>x&&norm(x)!==name);
+}
+function sentMarks(){
+ return [...document.querySelectorAll('#main '+sentSelector.split(',').join(',#main '))].filter(n=>visible(n)&&!n.closest('header,footer,[data-testid*="quoted"]'));
+}
+function previewEvidence(snapshot,m,name){
+ if(!snapshot.preview.length||snapshot.preview.some(s=>channelMatch(s,m)))return false;
+ const last=sentMarks().at(-1);
+ if(!last||snapshot.marks.has(last))return false;
+ const row=last.closest('[role="row"],[data-id],.message-out');
+ if(!row||row.querySelector('[data-icon="msg-error"],[data-icon="msg-time"]'))return false;
+ if(snapshot.nodes.has(row)||snapshot.ids.has(row.getAttribute('data-id')||'__missing__'))return false;
+ return channelPreview(name).some(s=>channelMatch(s,m));
+}
+
+function channelEvidence(snapshot,m){
+ const rows=channelRows(),last=rows.at(-1);
+ if(!last||snapshot.nodes.has(last)||!visible(last)||snapshot.anchor&&rows.at(-2)!==snapshot.anchor)return false;
+ if(!last.querySelector('[aria-label="Sent"],[aria-label="تم الإرسال"],[data-icon="wds-ic-delivered"],[data-icon="msg-check"],[data-icon="msg-dblcheck"]')||last.querySelector('[data-testid*="quoted"],[data-icon="msg-error"]'))return false;
+ const id=last.getAttribute('data-id')||last.querySelector('[data-id]')?.getAttribute('data-id');
+ if(id&&snapshot.ids.has(id))return false;
+ const bodies=[...last.querySelectorAll('[data-testid="msg-text"],.selectable-text,[data-pre-plain-text]'),last];
+ const withoutTime=s=>norm(s).replace(/\s+[0-9٠-٩]{1,2}:[0-9٠-٩]{2}(?:\s*(?:AM|PM|ص|م))?$/iu,'');
+ return bodies.some(b=>[channelBody(b),b.innerText].some(v=>channelMatch(v,m)||(b===last&&channelMatch(withoutTime(v),m))));
+}
 function messageRows(){
  return [...document.querySelectorAll('#main [data-testid^="conv-msg-"][data-id], #main [data-id^="true_"]')];
 }
@@ -233,7 +291,7 @@ function controlIn(root,labels,selector='button,[role="button"]'){
  return hits.length===1?hits[0]:null;
 }
 function publicationLinks(container,type){
- const selector=type==='channel'?'[data-testid="newsletter-link-drawer-copyable-link"],a[href],a[role="link"],[role="link"]':
+ const selector=type==='channel'?'[data-testid="newsletter-link-drawer-copyable-link"],a[href],a[role="link"],[role="link"],a:not([href]),input[readonly]':
   'a,input[readonly],span[dir="ltr"],[role="link"]';
  const links=[...container.querySelectorAll(selector)].filter(visible).map(e=>{
   // WhatsApp renders the channel URL as copyable text inside an anchor with no href.
@@ -309,6 +367,12 @@ async function publicationDestination(d){
  const context=await until(opened,4500);
  if(!context)throw Error('تعذر مطابقة نوع الوجهة أو العثور على محرر النشر؛ راجع صلاحية الحساب');
  if(text(context.box))throw Error('توجد مسودة في الوجهة');
+ const previousSurface=linkSurface(d.type);
+ if(channel&&previousSurface){
+  if(previousSurface.links.length!==1||previousSurface.links[0]!==publicationLink(d.type,d.target))throw Error('تعذر إثبات هوية رابط القناة المفتوح');
+  previousSurface.dismiss.click();
+  if(!await until(()=>!linkSurface(d.type)&&opened()?.header===context.header,3000))throw Error('تعذر إغلاق نافذة رابط القناة');
+ }
  if(linkSurface(d.type))throw Error('أغلق نافذة رابط واتساب المفتوحة قبل المحاولة');
  if(channel){
   const share=controlIn(context.header,/^(share|مشاركة)$/iu);
@@ -323,7 +387,7 @@ async function publicationDestination(d){
   if(!invite)throw Error('رابط المجموعة غير متاح في معلومات المجموعة لهذا الحساب');
   invite.click();
  }
- const surface=await until(()=>{const found=linkSurface(d.type);return found?.links.length?found:null;},3000);
+ const surface=await until(()=>{const found=linkSurface(d.type);return found?.links.length?found:null;},channel?12000:3000);
  if(!surface){
   linkSurface(d.type)?.dismiss.click();
   throw Error('لم يظهر رابط واتساب في نافذة معلومات الوجهة');
@@ -334,7 +398,7 @@ async function publicationDestination(d){
  // The proof applies only to the currently mounted header and editor.
  const stillVerified=()=>document.querySelector('#main header')===context.header&&
   headerInfoButton(context.header)===context.info&&composer()===context.box&&headerNames()[0]===d.name;
- if(!await until(stillVerified,1800))throw Error('تغيرت واجهة الوجهة بعد التحقق من الرابط');
+ if(!await until(()=>stillVerified()&&(!channel||!linkSurface(d.type)),3500))throw Error('تغيرت واجهة الوجهة بعد التحقق من الرابط');
  return stillVerified;
 }
 async function send(job,authorize){
@@ -378,14 +442,19 @@ async function send(job,authorize){
   const finalButton=sendButton();
   if(interrupted||!finalButton||!verified()||composer()!==box||text(box)!==norm(m))throw Error('تغيرت الوجهة أو المسودة أثناء اعتماد الإرسال');
   const before=new Set(messageRows().map(n=>n.getAttribute('data-id')));
+  const rows=d.type==='channel'?channelRows():[];
+  const snapshot={preview:d.type==='channel'?channelPreview(d.name):[],marks:new Set(d.type==='channel'?sentMarks():[]),nodes:new Set(rows),anchor:rows.at(-1),ids:new Set([...before,...rows.map(r=>r.getAttribute('data-id'))])};
   enter('OUTGOING_EVIDENCE');
   clicked=true;
+  const sentHeader=document.querySelector?.("#main header");
   finalButton.click();
   const evidence=await until(()=>{
-   if(!verified()||!composer()||text(composer()))return null;
+   const sameChannel=d.type==='channel'&&sentHeader&&document.querySelector('#main header')===sentHeader&&headerNames()[0]===d.name;
+   if(interrupted||(!sameChannel&&!verified())||!composer()||text(composer()))return null;
+   if(d.type==="channel"&&(channelEvidence(snapshot,m)||previewEvidence(snapshot,m,d.name)))return true;
    return [...outgoing()].filter(([id,value])=>!before.has(id)&&matchesOutgoingText(value,m)).length===1;
-  },8000);
-  if(!evidence)throw Error('لم يظهر دليل كافٍ على رسالة صادرة جديدة. راجع المحادثة قبل أي محاولة أخرى');
+  },20000);
+  if(!evidence)throw Error('لم يظهر دليل كافٍ على رسالة صادرة جديدة. تم حفظ النتيجة دون إعادة هذه المهمة؛ تستمر التحديثات الجديدة');
   return {status:'observed',detail:'[OUTGOING_OBSERVED] ظهرت رسالة صادرة جديدة بالنص المطلوب',stages:[...stages,stage]};
  }catch(e){
   // Only remove a draft inserted by this operation, and only if its exact text,
