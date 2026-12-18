@@ -77,11 +77,10 @@ final class Schema
                 $c=json_decode($row['config'],true,64,JSON_THROW_ON_ERROR);
                 if(!is_array($c))throw new RuntimeException('إعدادات قديمة غير صالحة؛ راجع النسخة الاحتياطية');
                 if(!empty($c['monitorAll'])) {
-                    preg_match_all('~\{\{\s*(/metals/[^/{}|]+/prices/[^/{}|\s]+|/official_fx/(?:mid|buy|sell))(?:\|round:[0-6])?\s*\}\}~u',$c['template']??'',$matches);
+                    preg_match_all('~\{\{\s*(/[^{}|\r\n]+?)(?:\|round:[0-6])?\s*\}\}~u',$c['template']??'',$matches);
                     if($matches[1]){$c['watch']=array_values(array_unique($matches[1]));$c['monitorAll']=false;}
                 }
                 $c['first']=false;$c['nullChanges']=false;
-                $c['template']=preg_replace('~\{\{\s*(/metals/[^/{}|]+/prices/[^/{}|\s]+|/official_fx/(?:mid|buy|sell))\s*\}\}~u','{{$1|round:2}}',$c['template']??'');
                 foreach($c['destinations']??[] as $i=>$d){if(($d['type']??'')==='web'&&preg_match('/^[1-9][0-9]{6,14}$/D',$d['target']??''))$c['destinations'][$i]['type']='chat';}
                 $c += \App\Services\Prices::defaults();
                 $db->prepare('UPDATE ha_settings SET config=?,baseline=NULL WHERE id=?')->execute([json_encode($c,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR),$row['id']]);

@@ -73,7 +73,12 @@ final class Dashboard
             case 'bridge_scan':
                 $store->sql('UPDATE ha_bridge SET scan_requested=1 WHERE id=?',[$store->ownerId]);
                 break;
-            case 'settings': $store->save(Prices::validate($body)); break;
+            case 'source_preview':
+                $url=trim((string)($body['url']??''));
+                B::json(['ok'=>true,'fields'=>Prices::fetch($url)]);
+            case 'settings':
+                Prices::host((string)($body['url']??''));
+                $store->save(Prices::validate($body)); break;
             case 'poll':
                 $result = $store->poll(!empty($body['force']));
                 B::json(['ok'=>true,'result'=>$result,'state'=>$store->state()]);

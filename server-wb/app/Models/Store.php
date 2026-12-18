@@ -88,6 +88,12 @@ final class Store
     {
         $this->lock(function () use ($config) {
             $old = $this->row()['config'];
+            $previous=$old;$incoming=$config;
+            unset($previous['cards'],$incoming['cards']);
+            if($previous==$incoming){
+                $this->sql('UPDATE ha_settings SET config=? WHERE id=?',[self::enc($config),$this->ownerId]);
+                return;
+            }
             $sourceChanged = $old['url'] !== $config['url'];
             $reset = $sourceChanged || $old['watch'] !== $config['watch'] || $old['monitorAll'] !== $config['monitorAll'] || $old['nullChanges'] !== $config['nullChanges'] || $old['minChangePercent'] !== $config['minChangePercent'] || $old['allowDegraded'] !== $config['allowDegraded'];
             $this->db->beginTransaction();
@@ -113,6 +119,7 @@ final class Store
     {
         return $this->lock(function () use ($force) {
             $r = $this->row(); $config = $r['config'];
+            if(trim($config['url'])===''){if($force)throw new \RuntimeException('أدخل رابط المصدر في الإعدادات أولًا');return ['skipped'=>true];}
             $elapsed = time() - (int)$r['checked_at'];
             if ($force ? $elapsed < 10 : (!$config['enabled'] || $elapsed < $config['interval'])) return ['skipped'=>true];
             $fields = null;
